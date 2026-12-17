@@ -6,7 +6,7 @@
 > **这是 fork，不是上游原版。** 上游：[xmutfyh/dsh-plugin-writing-guard](https://github.com/xmutfyh/dsh-plugin-writing-guard)。
 > 上游的 CI 徽章、npm 包都属于上游仓库；npm 上的 `dsh-plugin-writing-guard` 是上游版本，**不是**这份适配版，本 fork 没有发布 npm 包。
 >
-> 本 fork 把上游 2.0.2 适配到 **DSH 0.2.1-rc.2 / 0.2.2-rc.1**（版本号 2.4.0，tag `v2.4.0`），**已在 DSH 0.2.1-rc.2 与 0.2.2-rc.1 上验证过**，其他版本未验证。
+> **Writing Guard 2.4.1** 适配 **DSH 0.3.0-rc.3**，保留原有的 0.2.x 兼容范围。新版 `apply_patch` 一次修改多份稿件时，插件会逐份审计已提交的文本。
 > 相对上游的改动：宿主适配（rc.2 的 peer 范围、消息来源 kind、工具结果协议、Word Python 路径）、控制通知在 rc.2 上被静默丢弃的回归修复、skill 改为运行时自注册（安装期不再写 DSH_HOME）、文档与安装方式。
 > 判定规则、规则库与测试集沿用上游，署名见文末「致谢 / Credits」一节，许可见 [License](#license)。
 
@@ -25,14 +25,14 @@ It protects your manuscript across five layers:
 | **DELIVERY** | Context leakage | prompt、notes、workflow metadata 泄漏 |
 | **DOCUMENT** 🆕 | Document corruption | Word 格式、公式、表格、OOXML 被破坏 |
 
-**Prompt-guided writing · Deterministic integrity core · 459 Tests**
+**Prompt-guided writing · Deterministic integrity core**
 
 ```
-dsh plugin --profile <profile> add https://github.com/Promise4ever/dsh-plugin-writing-guard
+dsh plugin --profile <profile> add "file:D:/plugins/dsh-plugin-writing-guard"
 ```
 
 > 本 fork 未发布 npm 包，`npm install dsh-plugin-writing-guard` 装到的是上游原版。
-> **GitHub URL 是 2.4.0 的主要安装方式**；离线装目录（`file:<绝对目录>`）的两条备选路线见 [Installation](#installation)。
+> 将 2.4.1 解压到固定目录，替换示例路径，也可以在插件扩展页直接填写该目录的绝对路径。详见 [Installation](#installation)。
 > 完整安装 / 升级 / 卸载步骤见 [INSTALL.md](INSTALL.md)，装完怎么用看 [USAGE.md](USAGE.md)。
 
 > Writing Guard does not write your paper for you.
@@ -117,15 +117,11 @@ Writing Guard 1.8 introduces a **document-integrity layer** for Word manuscripts
 ## Quick Start
 
 ```sh
-# 1) 直接以 GitHub URL 安装（2.4.0 的主要方式，不需要批准构建脚本）
-dsh plugin --profile <profile> add https://github.com/Promise4ever/dsh-plugin-writing-guard
-
-# 2) 重启宿主让 patch 层生效
-dsh web
+# 指向解压后直接包含 package.json 的目录
+dsh plugin --profile <profile> add "file:D:/plugins/dsh-plugin-writing-guard"
 ```
 
-离线或需要把版本钉死时，才取目录形态用 `file:` 安装（三步见 [Installation](#installation)）：
-git clone 后 checkout tag v2.4.0，或下载 release 的 ZIP 解压到固定目录。
+若宿主提示重启，先重启。新建标准模式会话，试用 `writing_audit`。旧版 2.4.0 与 DSH 0.3.0-rc.3 不兼容。
 
 ### Natural Language Usage
 
@@ -213,16 +209,15 @@ writing_word_scan → writing_word_edit → writing_word_scope_check
 
 ## Installation
 
-本 fork **不发布 npm 包**。npm 上的 `dsh-plugin-writing-guard` 是上游原版（不含 rc.2 适配），
-`dsh plugin add dsh-plugin-writing-guard` 装到的也是上游原版。要装这份适配版，只能从本仓库的 GitHub URL、git tag 或 release 取。
+本 fork **不发布 npm 包**。`dsh plugin add dsh-plugin-writing-guard` 装到的是 npm 上的上游原版。
 
-**v2.4.0 的主要安装方式：把本仓库的 GitHub URL 交给插件扩展页（或 CLI）。**
+**DSH 0.3.0-rc.3 推荐使用方式 2。** GitHub 默认分支包含 2.4.1 修复后，也可按方式 1 安装。
 2.3.0 删掉了 `postinstall`，skill 改为插件运行时自注册，安装期不再往 `DSH_HOME` 写文件，
 因此这条路径不需要手改 `pnpm-workspace.yaml`、也不需要 `allowBuilds` 批准。
 
 完整的安装 / 升级 / 卸载 / 验证清单见 **[INSTALL.md](INSTALL.md)**。
 
-### 方式 1（推荐）：GitHub 仓库 URL
+### 方式 1：GitHub 仓库 URL
 
 DSH 插件扩展页 → **添加插件** → 安装源填：
 
@@ -240,10 +235,9 @@ dsh web   # 重启宿主让 patch 层生效
 包内 `lib/`（含 `lib/word_guard/*.py`）是入库的构建产物，git 安装不需要 build。
 URL 形态跟的是仓库默认分支；需要把版本钉死时用下面的目录形态。
 
-### 方式 2：release ZIP 解压到固定目录（离线）
+### 方式 2：预构建 ZIP 解压到固定目录（推荐）
 
-下载 [v2.4.0 的 ZIP](https://github.com/Promise4ever/dsh-plugin-writing-guard/archive/refs/tags/v2.4.0.zip)，
-解压到一个**固定的**目录（如 `D:/plugins/dsh-plugin-writing-guard`），然后按目录安装：
+将 2.4.1 的 ZIP 解压到一个**固定的**目录（如 `D:/plugins/dsh-plugin-writing-guard`），然后按目录安装：
 
 ```sh
 dsh plugin --profile <profile> add "file:D:/plugins/dsh-plugin-writing-guard"
@@ -255,7 +249,7 @@ dsh web
 ```sh
 git clone https://github.com/Promise4ever/dsh-plugin-writing-guard.git
 cd dsh-plugin-writing-guard
-git checkout v2.4.0
+git checkout <包含适配的提交或标签>
 
 # 安装（Windows 路径示例）
 dsh plugin --profile <profile> add "file:D:/path/to/dsh-plugin-writing-guard"
@@ -312,13 +306,8 @@ allowBuilds:
 
 ### Prerequisites
 
-- **DSH 0.2.1-rc.2 / 0.2.2-rc.1**（peer: `@deepseek-ai/dsh-tools` / `@deepseek-ai/dsh-llm` `^0.2.1-rc.2`、`@deepseek-ai/cordis` `^4.0.1`）。
-  宿主兼容性判定按 semver `includePrerelease` 匹配 peer 范围，所以 `^0.2.1-rc.2` 在 0.2.2-rc.1 上被判为兼容。
-  0.2.2-rc.1 实测结论：`tsc --noEmit` 0 error、493 条确定性测试通过、13 个工具注册且可调用、
-  写后自动审计通知经 `decision.additionalContexts` 送达、skill 运行时自注册解析到包内 `skills/writing-guard`、
-  `state.json` 原子落盘（fingerprint / baseline 增量与清零路径）正常。
-  本 fork 已在 0.2.1-rc.2 与 0.2.2-rc.1 上验证过，其他版本未验证。
-- Node.js ≥ 22.19.0（DSH 0.2.1 运行时要求）。
+- **DSH 0.3.0-rc.3**。`engines.dsh` 与两项 DSH peer 均为 `^0.2.1-rc.2 || ^0.3.0-rc.3`，仍接受 0.2.1-rc.2、0.2.2-rc.1。Cordis `^4.0.1`。
+- 插件本身要求 Node.js ≥ 22.19.0；运行时还应满足 DSH 的要求。开发和 CI 使用 Node 24。
 - Python 3.10+ 且装了 `python-docx`（`pip install python-docx`）：所有 DOCX 相关操作都需要，
   包括 8 个 `writing_word_*` 工具**以及**对 `.docx` 调用 `writing_audit`。插件**不会**替你安装它；
   2.3.0 没有 `postinstall`，安装期连探测都不做，缺依赖时相关工具在调用时报错提示。
@@ -366,10 +355,9 @@ The LLM/agent decides *what* should change. Deterministic Word code decides *how
 npm test
 ```
 
-测试集沿用上游并持续扩展，当前 **493 条确定性测试**（27 条是 v2.3.0 新增的 skill 自注册回归，34 条是 v2.4.0 新增的缺陷修复回归，其中 55 条 Python 断言经 Node 汇总成 1 条）。**本 fork 没有配置 CI**，徽章里也不含 CI/npm 状态徽章；
-需要自己在本地跑，构建 + 测试的命令见 [CHANGELOG.md](CHANGELOG.md)。
+本地装有 `python-docx` 时共 **515 项检查**，其中 Python Word Guard 断言汇总为 1 项。宿主回归使用隔离的 Cordis 上下文和 0.3.0-rc.3 工具执行管线。
 
-493 deterministic tests covering:
+- **v2.4.1**: multi-file patches, partial moves, session paths, path aliases, stale baseline cleanup, remote-host exclusion, per-file notices
 - STYLE, Scholarship Lock, Epistemic Lock
 - Claim alignment, local citation integrity
 - Journal Profile, Journal Fit
@@ -384,9 +372,9 @@ npm test
 
 - Deterministic integrity checks run locally; semantic writing decisions are handled by the host model under the Writing Guard policy.
 - **数据流（准确版）**：
-  - 自动审计读取你刚写入的那个论文文件，以及同目录下找到的**第一个 `*.bib`**（用于本地引用完整性检查）；也可能读取其他被明确请求的本地文件。
+  - 自动审计读取本地稿件及同目录下的**第一个 `*.bib`**；`apply_patch` 直接使用宿主返回的已提交文本，不重读正文。远端执行主机的写入不触发本地审计。
   - 增量状态写在 `$DSH_HOME/plugins/dsh-plugin-writing-guard/state.json`；其中除指纹外，**还保存论文正文的明文 baseline**，用于跨轮次比对。
-  - 手动工具读取你在参数里点名的文件或目录（`writing_audit` / `writing_style_profile` / `writing_journal_profile` 请传**绝对路径**）。
+  - 手动工具按会话工作目录解析相对路径。`writing_audit` 指定文件时也会检查同目录第一份 `.bib`。
   - Word 工具会写入你指定的 `.docx`。
 - 自动审计是**上下文注入**，不是沙箱。`src/host-adapter.ts` 里的写边界检查只是按宿主 sandbox 策略做的兼容性启发式（词法路径判断，不解析 symlink / junction；读不到策略或模式未知时直接放行），**不构成安全隔离**。
 - 插件自身不上传、不收集稿件内容。
@@ -436,7 +424,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 ## 致谢 / Credits
 
 本仓库是 [xmutfyh/dsh-plugin-writing-guard](https://github.com/xmutfyh/dsh-plugin-writing-guard) 的 fork。
-规则库、工具设计与测试集均来自上游；本 fork 只做 DSH 0.2.1-rc.2 / 0.2.2-rc.1 适配、一处控制通知回归修复，以及文档/安装方式的修订。
+规则库、工具设计与基础测试集来自上游；本 fork 维护 DSH 适配、写后审计通知、回归测试和安装文档。
 上游问题请反馈给上游仓库；本 fork 引入的问题请提到 [本仓库 Issues](https://github.com/Promise4ever/dsh-plugin-writing-guard/issues)。
 
 ## License

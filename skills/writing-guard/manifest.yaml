@@ -1,5 +1,5 @@
 name: writing-guard
-version: 2.4.0
+version: 2.4.1
 description: 论文写作纪律检查与 Word 文档安全编辑
 author: Yuanhao Feng
 tags:
@@ -18,6 +18,9 @@ tools:
   - writing_word_audit
   - writing_word_scope_check
   - writing_word_format_tables
+  - writing_word_audit_equations
+  - writing_word_package_validate
+  - writing_word_fingerprint
   - writing_rules
   - writing_style_profile
   - writing_journal_profile

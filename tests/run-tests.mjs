@@ -1668,7 +1668,8 @@ console.log('=== 89. v1.4 Journal Profile 蒸馏（computeJournalProfile）===')
     'Our findings suggest that temperature is a key control. The observed increase may be related to enhanced vapor transport. Further studies should examine pore-scale salt precipitation.',
   ].join('\n')
   const profile = computeJournalProfile(corpus, { journal: 'Test Journal', articleType: 'research-article' })
-  check('journal profile metadata', profile.metadata.journal === 'Test Journal' && profile.metadata.profileVersion === '2.4.0' && profile.structure.sections.length >= 4)
+  const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  check('journal profile metadata', profile.metadata.journal === 'Test Journal' && profile.metadata.profileVersion === manifest.version && profile.structure.sections.length >= 4)
   check('journal profile has sentence distribution', !!profile.sentenceStyle.sentenceLength && profile.sentenceStyle.sentenceLength.count > 0)
   check('journal profile has section details', profile.structure.sections.some((s) => s.name === 'results' && s.sentenceLength.count > 0))
   check('journal profile preserves only statistics', !JSON.stringify(profile).includes('This study investigates'))
@@ -2980,6 +2981,10 @@ console.log('=== 101. v2.4.0 缺陷修复回归（Python word_guard + TS 规则�
     JSON.stringify(cappedQueue),
   )
 }
+
+console.log('=== 102. DSH 0.3.0-rc.3：真实注册表和调用管线 ===')
+const { testHost } = await import('./host-compat.mjs')
+await testHost(check)
 
 console.log('')
 console.log(`结果：${pass} 通过 / ${fail} 失败`)

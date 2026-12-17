@@ -14,6 +14,14 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Compatibility (fork)
 
+- **Writing Guard 2.4.1 / DSH 0.3.0-rc.3**：`engines.dsh` 与两项 DSH peer 统一为 `^0.2.1-rc.2 || ^0.3.0-rc.3`。开发依赖对齐目标 SDK 和 Cordis 4.2.1，CI 使用 Node 24。
+- `apply_patch` 按已提交的本地文本变更逐文件审计。移动并修改时对照源文件原文，部分失败只检查确认写入的目标；跳过删除、取消、预览、未知结果和远端路径。清零只撤销该文件的积压通知。
+- 单文件写入和补丁共用真实路径，避免 Windows 长短路径或目录别名导致重复提醒。补丁确认删除或移动源文件后，清理旧路径的指纹、基线和当前会话待发提醒。
+- `writing_audit`、`writing_style_profile`、`writing_journal_profile` 的相对路径改按会话工作目录解析，包括同目录 `.bib` 与学习目录。
+- 新增 22 项宿主回归，使用隔离的 Cordis 上下文、原生工具注册表和 0.3.0-rc.3 调用管线。旧版 2.4.0 不适用于 0.3.0-rc.3。
+
+### Earlier verification (fork)
+
 - **DSH 0.2.2-rc.1 适配验证（2026-11-10）**：在 DSH 0.2.2-rc.1 宿主上完整复验，未发现需要修改代码的兼容性问题。
   - `tsc --noEmit` 对 0.2.2-rc.1 的 `dsh-tools` / `dsh-llm` / `cordis` 类型 0 error；
   - 493 条确定性测试全部通过；

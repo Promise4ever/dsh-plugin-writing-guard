@@ -2,14 +2,14 @@
 
 This repository is a fork of
 [xmutfyh/dsh-plugin-writing-guard](https://github.com/xmutfyh/dsh-plugin-writing-guard).
-The fork adapts upstream 2.0.2 to **DSH 0.2.1-rc.2 / 0.2.2-rc.1**, released here as **2.4.0**; it has
-been tested on DSH 0.2.1-rc.2 and 0.2.2-rc.1.
+The fork adapts upstream 2.0.2 for DSH. Version **2.4.1** adds support for **DSH 0.3.0-rc.3**.
 
 ## Supported versions
 
 | Version | Supported |
 |---|---|
-| 2.4.x (this fork) | ✅ — DSH 0.2.1-rc.2 and 0.2.2-rc.1 |
+| 2.4.1 (this fork) | ✅ — DSH 0.3.0-rc.3, retaining the 0.2.x range |
+| 2.4.0 (this fork) | 0.2.x only; upgrade to 2.4.1 for DSH 0.3.0-rc.3 |
 | 2.3.x (this fork) | ✅ — only on DSH 0.2.1-rc.2 |
 | 2.2.x (this fork) | ⚠️ upgrade to 2.3.x — 2.2.0's `postinstall` left a skill copy in `$DSH_HOME/skills/` |
 | 2.0.x (upstream) | upstream only — see the upstream repository |
@@ -44,14 +44,12 @@ the issue is disclosed after the fix is out.
 
 - Deterministic integrity checks run locally. Semantic style decisions are performed by the host model using Writing Guard policy instructions; the plugin does not make a separate model/API call for those decisions.
 - **Data flow — what the plugin actually reads and writes:**
-  - *Automatic audit* (on `tools/post-execute` after a successful write): reads the paper file the agent
-    just wrote/edited, and the **first `*.bib` file** it finds in the same directory (used for local
-    citation-integrity checks). It may also read other local files that were explicitly requested in the
-    tool call being audited.
-  - *Manual tools* (`writing_audit`, `writing_style_profile`, `writing_journal_profile`,
-    `writing_delivery_audit`): read only the file or directory you name in the arguments. The first three
-    treat `filePath` / `learnDir` as given — pass an **absolute path**; they do not resolve against the
-    session working directory.
+  - *Automatic audit*: captures local manuscript text before and after a single-file write. For `apply_patch`,
+    it uses the host's committed changes instead, including known writes in a partially failed patch.
+    It skips remote-host calls. Both paths can read the first sibling `*.bib` for local citation checks.
+  - *Manual tools*: `writing_audit`, `writing_style_profile` and `writing_journal_profile` resolve `filePath`
+    or `learnDir` against the session working directory. The profile tools recursively read matching files in
+    a named directory. `writing_audit` also checks the first sibling `*.bib` when given a path.
   - *Word tools* (`writing_word_*`): read the given `.docx` and **write** the `.docx` you requested
     (in place, or to `outputPath`). Only `.docx` is accepted; `.doc` is rejected.
 - **Persisted state contains plaintext manuscript text.** The incremental state file lives under

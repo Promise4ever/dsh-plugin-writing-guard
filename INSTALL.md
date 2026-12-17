@@ -1,30 +1,27 @@
-# Writing Guard 安装与升级（v2.4.0）
+# Writing Guard 安装与升级（v2.4.1）
 
 面向 DSH 插件 `dsh-plugin-writing-guard` 的本 fork 版本。仓库：
 [xmutfyh 上游](https://github.com/xmutfyh/dsh-plugin-writing-guard) → 本 fork
 [Promise4ever/dsh-plugin-writing-guard](https://github.com/Promise4ever/dsh-plugin-writing-guard)。
 
 > **这是 fork，不是上游原版。** 本 fork **不发布 npm 包**；npm 上的 `dsh-plugin-writing-guard` 是上游版本，
-> `dsh plugin add dsh-plugin-writing-guard` 装到的也是上游版本（不含 rc.2 适配）。
-> 要装这份适配版，只能用本仓库的 GitHub URL、git tag 或 release。
+> `dsh plugin add dsh-plugin-writing-guard` 装到的也是上游版本。
 
-**v2.4.0 的主要安装方式：在 DSH 插件扩展页填入本仓库的 GitHub URL。**
-该版本删掉了 `postinstall`，安装过程不再被 pnpm 的构建脚本审批拦住，
-不需要手改 `pnpm-workspace.yaml`，也不需要 `allowBuilds`。
+**DSH 0.3.0-rc.3 请用 2.4.1 的预构建目录。** 2.4.0 的版本声明不兼容，重启不会修复，不需要设置版本豁免。
+本包无 `postinstall`，无需批准构建脚本或修改 profile 的 pnpm 配置。
 
 ---
 
 ## 0. 一分钟版
 
-```text
-# ① GUI：插件扩展页 → 添加插件 → 安装源填 Git 地址
-https://github.com/Promise4ever/dsh-plugin-writing-guard
+1. 将 2.4.1 解压到固定位置。选中直接包含 `package.json`、`cordis.patch.yml` 和 `lib/` 的目录，不选 ZIP 本身。
+2. 在当前 profile 的插件扩展页添加插件，安装源填该目录的绝对路径。如果已装同名旧版，先确认要切换安装源，避免重复安装。
+3. 按安装结果操作。提示已应用时不用重启；要求重启时再重启。新建标准模式会话，调用 `writing_audit` 验证。
 
-# 或在 CLI 里
-dsh plugin --profile <profile> add https://github.com/Promise4ever/dsh-plugin-writing-guard
+```sh
+# CLI 示例，替换 profile 和目录
+dsh plugin --profile <profile> add "file:D:/plugins/dsh-plugin-writing-guard"
 ```
-
-装完**重启宿主**（DSH Desktop 重启应用；CLI 用 `dsh web` 重新起）。没有 hmr 的宿主会给出 restart-required 提示。
 
 从 2.2.0 升级的**先做第 3 节**：删掉旧的 skill 副本，否则你看到的是 2.2.0 的旧技能正文。
 
@@ -32,10 +29,8 @@ dsh plugin --profile <profile> add https://github.com/Promise4ever/dsh-plugin-wr
 
 ## 1. 环境要求
 
-- **DSH 0.2.1-rc.2 / 0.2.2-rc.1**。peer 范围：`@deepseek-ai/dsh-tools` / `@deepseek-ai/dsh-llm` `^0.2.1-rc.2`、
-  `@deepseek-ai/cordis` `^4.0.1`。本 fork 已在 0.2.1-rc.2 与 0.2.2-rc.1 上验证过，其他 DSH 版本未验证。
-  宿主兼容性判定按 semver `includePrerelease` 匹配 peer 范围，`^0.2.1-rc.2` 在 0.2.2-rc.1 上被判为兼容。
-- **Node.js ≥ 22.19.0**（DSH 0.2.1 运行时要求）。
+- **DSH 0.3.0-rc.3**。`engines.dsh` 和 `@deepseek-ai/dsh-tools` / `@deepseek-ai/dsh-llm` 均为 `^0.2.1-rc.2 || ^0.3.0-rc.3`，保留 0.2.1-rc.2 和 0.2.2-rc.1；Cordis `^4.0.1`。
+- 插件本身要求 **Node.js ≥ 22.19.0**，运行 DSH 时还需满足宿主要求。使用桌面版自带运行时即可，源码构建使用 Node 24。
 - **Python 3.10+ 与 `python-docx`**：只有 Word / DOCX 相关功能需要（`pip install python-docx`）。
   插件**不会替你装**；2.3.0 删掉 `postinstall` 后也没有安装期探测了，缺它时相关工具在调用时报错并提示安装。
   `.md` / `.tex` / `.txt` 的文本审计不需要 Python。
@@ -44,7 +39,7 @@ dsh plugin --profile <profile> add https://github.com/Promise4ever/dsh-plugin-wr
 
 ## 2. 三种安装方式
 
-### 方式 ①：GitHub 仓库 URL（推荐）
+### 方式 ①：GitHub 仓库 URL（默认分支已包含适配时）
 
 DSH 插件扩展页 → **添加插件** → 安装源填 Git 地址：
 
@@ -66,12 +61,12 @@ dsh plugin --profile <profile> add https://github.com/Promise4ever/dsh-plugin-wr
 - skill 由插件在 `apply()` 里通过宿主的 skills 服务**运行时自注册**（正文读包内
   `skills/writing-guard/SKILL.md`），安装期不往 `DSH_HOME` 写任何文件。
 
-> URL 形态装的是仓库默认分支上的代码（v2.4.0 发布后即对应 2.4.0 的提交）。
+> URL 形态装的是仓库默认分支上的代码。若仍为 2.4.0，请改用方式 ②。
 > 需要把版本钉死时用方式 ② 或 ③。
 
-### 方式 ②：Release ZIP 解压到固定目录（离线）
+### 方式 ②：预构建 ZIP 解压到固定目录（推荐）
 
-下载 [v2.4.0 的 ZIP](https://github.com/Promise4ever/dsh-plugin-writing-guard/archive/refs/tags/v2.4.0.zip)，解压到一个**固定的**目录（例如 `D:/plugins/dsh-plugin-writing-guard`），
+将 2.4.1 的 ZIP 解压到一个**固定的**目录（例如 `D:/plugins/dsh-plugin-writing-guard`），
 然后按目录安装：
 
 ```sh
@@ -86,7 +81,7 @@ dsh web
 ```sh
 git clone https://github.com/Promise4ever/dsh-plugin-writing-guard.git
 cd dsh-plugin-writing-guard
-git checkout v2.4.0
+git checkout <包含适配的提交或标签>
 
 # 安装（Windows 路径示例）
 dsh plugin --profile <profile> add "file:D:/path/to/dsh-plugin-writing-guard"
@@ -134,8 +129,8 @@ rm -rf ~/.dsh/skills/writing-guard
 
 ## 4. 装完怎么验证
 
-1. **插件列表**里出现 `dsh-plugin-writing-guard`；
-2. **13 个工具**对模型可见：`writing_audit`、`writing_delivery_audit`、`writing_rules`、
+1. **插件列表**里出现 `dsh-plugin-writing-guard` 2.4.1 且无 `incompatible-version`；
+2. 在允许使用插件工具的**标准模式**下检查 **13 个工具**：`writing_audit`、`writing_delivery_audit`、`writing_rules`、
    `writing_style_profile`、`writing_journal_profile`，以及 8 个 `writing_word_*`
    （`scan` / `edit` / `audit` / `scope_check` / `format_tables` / `audit_equations` /
    `package_validate` / `fingerprint`）；
@@ -148,8 +143,7 @@ rm -rf ~/.dsh/skills/writing-guard
 > 正确解析到包内 `skills/writing-guard`。
 > Desktop/GUI 里「插件扩展页 → 填 GitHub URL」这一键安装动作本身未单独记录实测结论。
 >
-> 2.4.0 没有重跑这份 headless 清单（工具注册面、skill 自注册路径、控制通知通道均未改动），
-> 它的验收依据是 493 条确定性测试（含 55 条 Python Word Guard 断言）。
+> 2.4.1 在隔离的 Cordis 上下文和 DSH 0.3.0-rc.3 执行管线下检查了工具注册、技能加载、相对路径和多文件审计。这不代表你的 profile 已经升级。
 
 ---
 
@@ -176,10 +170,10 @@ dsh plugin --profile <profile> remove dsh-plugin-writing-guard
   （判据是 `is_dir()`，tgz 是文件，恒为 false），表现为「装完能用，重启后插件列表里没了」。
   受影响的只是**本地 `file:*.tgz` 装在这类 Desktop 构建上**；目录形态（`file:<目录>`）不受影响；
   从 registry / HTTPS tarball 安装、纯 CLI profile 的情况**没有被证实**存在这个问题，不要一概而论。
-- **只在 DSH 0.2.1-rc.2 与 0.2.2-rc.1 上验证过**，peer 范围见第 1 节，其他版本不承诺。
+- 自动审计只处理本地写入，不在本机读取非本地执行主机的路径。
 - **不发布 npm 包**：npm 上的同名包是上游原版。
 - **`python-docx` 不代装**，也没有安装期探测（2.3.0 删除了 `postinstall`），Word 工具缺依赖时在调用报错。
-- **装完必须重启宿主**：没有 hmr 时宿主会给 restart-required 提示。
+- 以宿主实际返回的应用状态为准。仅在提示 `restart-required` 时需要重启。
 
 ---
 

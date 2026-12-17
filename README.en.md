@@ -5,13 +5,10 @@
 
 > **This is a fork, not upstream.** Upstream: [xmutfyh/dsh-plugin-writing-guard](https://github.com/xmutfyh/dsh-plugin-writing-guard).
 > The npm package named `dsh-plugin-writing-guard` is the **upstream** build, not this adapted fork —
-> this fork publishes no npm package and has no CI of its own.
+> this fork publishes no npm package.
 >
-> This fork adapts upstream 2.0.2 to **DSH 0.2.1-rc.2 / 0.2.2-rc.1** (version 2.4.0, tag `v2.4.0`) and has
-> been **tested on DSH 0.2.1-rc.2 and 0.2.2-rc.1**; other versions are unverified. Changes vs upstream: host adaptation
-> (rc.2 peer ranges, message-source kind, tool-result protocol, Word Python paths), the regression fix for
-> control notices being silently dropped on rc.2, runtime skill self-registration (no install-time writes to
-> `DSH_HOME`) with the GitHub URL as the primary install route, and corrected docs/install instructions.
+> **Writing Guard 2.4.1** targets **DSH 0.3.0-rc.3** while retaining the previous 0.2.x range. This release
+> audits local multi-file patches and resolves relative paths against the session working directory.
 > Rules, rule corpus and test suite come from upstream — see [Credits](#credits) and [License](#license).
 
 **Less explanation. More argument. Preserve the science.**
@@ -69,18 +66,14 @@ Prefer: Normalization parameters were estimated from the training data.
 ## Quick Start
 
 ```sh
-# 1) Install straight from the GitHub URL (the primary route in 2.4.0 — no build approval needed)
-dsh plugin --profile <profile> add https://github.com/Promise4ever/dsh-plugin-writing-guard
-
-# 2) Restart the host so the patch layer loads
-dsh web
+# Point to the unpacked 2.4.1 directory containing package.json
+dsh plugin --profile <profile> add "file:D:/plugins/dsh-plugin-writing-guard"
 ```
 
-Offline, or when you need the version pinned, install a directory with `file:` instead — see
-[Full install](#full-install) for both directory routes.
+Restart only if requested, then try `writing_audit` in a new standard-mode session. See [Full install](#full-install).
 
 This fork is **not published on npm**. `dsh plugin add dsh-plugin-writing-guard` resolves to the
-upstream package, which does not contain the rc.2 adaptation. Use the GitHub URL, git tag or release ZIP.
+upstream package, not this fork.
 
 ---
 
@@ -178,6 +171,7 @@ The same sentence can mean different things in different document types:
 
 The plugin listens to `tools/post-execute`: when the agent writes/edits paper files (`.md` / `.markdown` / `.tex` / `.txt` / `.docx`), it automatically audits and injects results into the next model request.
 
+- Local `apply_patch` calls use committed UTF-8 text changes only. Moves use the original source text if available. Deletions, cancelled calls, unknown outcomes, remote files and binary documents are skipped.
 - Audit state is persisted per file; only **incremental** changes are injected (new / resolved / still present)
 - No repeated injection when nothing changed
 - Before/after text is captured automatically, so Scholarship Lock + Epistemic Lock run without manually passing `original`
@@ -187,7 +181,7 @@ The plugin listens to `tools/post-execute`: when the agent writes/edits paper fi
 
 ## Full install
 
-**The primary route in 2.4.0 is the GitHub repository URL.** 2.3.0 removed `postinstall` and registers the
+**For 0.3.0-rc.3, install the prebuilt 2.4.1 directory (route 2).** 2.3.0 removed `postinstall` and registers the
 skill at runtime instead, so installing writes nothing into `DSH_HOME` and needs no `pnpm-workspace.yaml`
 edit and no `allowBuilds` approval.
 
@@ -195,7 +189,7 @@ A directory install (`file:<absolute directory>`) remains the offline / pinned-v
 
 See **[INSTALL.md](INSTALL.md)** for the full install / upgrade / uninstall / verification checklist.
 
-### Route 1 (recommended) — GitHub repository URL
+### Route 1 — GitHub repository URL (once the default branch includes the fix)
 
 In the DSH plugin page: **Add plugin** → install source:
 
@@ -215,7 +209,7 @@ The URL tracks the repository's default branch; use a directory route when you n
 
 ### Route 2 — release ZIP unpacked to a permanent directory (offline)
 
-Download the [v2.4.0 ZIP](https://github.com/Promise4ever/dsh-plugin-writing-guard/archive/refs/tags/v2.4.0.zip), unpack it to a
+Unpack the prebuilt 2.4.1 ZIP to a
 stable directory (e.g. `D:/plugins/dsh-plugin-writing-guard`), then install that directory:
 
 ```sh
@@ -228,7 +222,7 @@ dsh web
 ```sh
 git clone https://github.com/Promise4ever/dsh-plugin-writing-guard.git
 cd dsh-plugin-writing-guard
-git checkout v2.4.0
+git checkout <commit-or-tag-with-the-fix>
 
 dsh plugin --profile <profile> add "file:D:/path/to/dsh-plugin-writing-guard"
 dsh web
@@ -286,13 +280,8 @@ it works after install and is gone from the plugin list after a restart.
 
 ### Prerequisites
 
-- **DSH 0.2.1-rc.2 / 0.2.2-rc.1** (peers: `@deepseek-ai/dsh-tools` / `@deepseek-ai/dsh-llm` `^0.2.1-rc.2`,
-  `@deepseek-ai/cordis` `^4.0.1`). This fork is verified on 0.2.1-rc.2 and 0.2.2-rc.1. The host matches peer
-  ranges with semver `includePrerelease`, so `^0.2.1-rc.2` is accepted on 0.2.2-rc.1. Verified there: 0 tsc
-  errors, 493 deterministic tests passing, all 13 tools registered and callable, post-write auto-audit notices
-  delivered through `decision.additionalContexts`, runtime skill self-registration resolving to the packaged
-  `skills/writing-guard`, and atomic `state.json` persistence (fingerprint/baseline increment and clear paths).
-- Node.js ≥ 22.19.0 (DSH 0.2.1 runtime requirement).
+- **DSH 0.3.0-rc.3**. Both `engines.dsh` and the DSH peers declare `^0.2.1-rc.2 || ^0.3.0-rc.3`, retaining 0.2.1-rc.2 and 0.2.2-rc.1. Cordis: `^4.0.1`.
+- Node.js ≥ 22.19.0 for the plugin. Follow the host's own runtime requirements; CI uses Node 24.
 - Python 3.10+ with `python-docx` (`pip install python-docx`) for **every DOCX operation** — the eight
   `writing_word_*` tools *and* `writing_audit` called on a `.docx`. The plugin **does not install it**;
   2.3.0 has no `postinstall`, so there is not even an install-time probe — the tools fail with a hint when the
@@ -320,9 +309,8 @@ Repository: https://github.com/Promise4ever/dsh-plugin-writing-guard
   **first `*.bib`** in the same directory (for local citation integrity), and may read other local files
   that were explicitly requested. Its incremental state lives at
   `$DSH_HOME/plugins/dsh-plugin-writing-guard/state.json` and — besides fingerprints — stores
-  **plaintext baselines of the paper text** for cross-run comparison. Manual tools read the files or
-  directories you name in their arguments (`writing_audit` / `writing_style_profile` /
-  `writing_journal_profile` take an **absolute path**). Word tools write the requested `.docx`.
+  **plaintext baselines of the paper text** for cross-run comparison. Manual tools resolve paths against the session
+  working directory. `writing_audit` also checks the first sibling `.bib`. Word tools write the requested `.docx`.
 - Auto-audit is **context injection, not a sandbox**. The write-boundary check in `src/host-adapter.ts` is a
   compatibility heuristic over the host sandbox policy (lexical path boundary only, no symlink/junction
   resolution; a missing policy or unknown mode passes through). It is **not** a security fence.
@@ -335,7 +323,7 @@ Repository: https://github.com/Promise4ever/dsh-plugin-writing-guard
 npm test
 ```
 
-493 deterministic TP / TN / boundary / regression tests (27 of them are the v2.3.0 skill self-registration regressions, 34 the v2.4.0 defect regressions — 55 Python assertions are aggregated into one Node check) covering:
+515 checks with `python-docx` installed (Word Guard Python assertions count as one Node check), covering:
 
 - STYLE, Scholarship Lock, Epistemic Lock
 - Claim alignment, local citation integrity
@@ -344,7 +332,7 @@ npm test
 - **DELIVERY (CAL detection)**: rejected alternative / process residue / baseline reality / provenance / defensive hedge / counterfactual pair / NFKC / stopwords / scientific TN / safety TN / real-migration TN
 - **v2.4.0 defect regressions**: Word Guard scope integrity, run-aware replacement, atomic save/backup, CLI exit codes, scholarship/epistemic locks, citation extraction, auto-audit notification queue
 
-This fork has **no CI configured**; the badge row above carries repo and license badges only. Run the suite locally (`pnpm install --ignore-scripts && pnpm build && pnpm test`).
+- **v2.4.1 host regressions**: isolated Cordis registration, DSH 0.3.0-rc.3 pipeline, multi-file patches, partial moves, session paths, path aliases, stale baseline cleanup and per-file notices
 
 > Deterministic rules (regex + normalization) cannot cover every semantic paraphrase. DELIVERY-layer detection is limited to leakage patterns expressible via regular expressions; manual review remains necessary.
 
@@ -373,8 +361,8 @@ Full changelog and implementation details are in [CHANGELOG.md](CHANGELOG.md).
 ## Credits
 
 This repository is a fork of [xmutfyh/dsh-plugin-writing-guard](https://github.com/xmutfyh/dsh-plugin-writing-guard).
-The rule corpus, tool design and test suite come from upstream; this fork only adapts them to DSH 0.2.1-rc.2 / 0.2.2-rc.1,
-fixes one control-notice regression, and corrects the docs/install instructions.
+The rule corpus, tool design and original test suite come from upstream. This fork maintains DSH compatibility,
+post-write notices, regression tests and installation instructions.
 Upstream bugs belong upstream; fork-specific issues go to
 [this repository's issues](https://github.com/Promise4ever/dsh-plugin-writing-guard/issues).
 

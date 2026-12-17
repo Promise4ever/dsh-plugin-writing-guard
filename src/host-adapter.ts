@@ -1,8 +1,8 @@
 /**
- * DSH 宿主边界适配层（目标宿主 0.2.1-rc.2）。
+ * DSH 宿主边界适配层（0.2.x / 0.3.x）。
  *
  * 这里只放"与宿主契约耦合"的纯函数，便于单元测试：
- * - 文本写工具的目标识别（含官方 write/edit 与 dsh-ops 的 ops_* 工具）
+ * - 单文件写工具的目标识别，以及 apply_patch 已提交的文本变更
  * - 相对路径按会话工作目录解析
  * - 执行结果分层（applied / dry-run / failed / unknown），避免把 dryRun、
  *   rejected、error、部分失败当成"写成功"去审计
@@ -53,7 +53,7 @@ export const TEXT_WRITE_TOOLS: readonly ToolTargetSpec[] = [
   { name: 'ops_replace', argKeys: ['path', 'file_path', 'filePath'] },
 ]
 
-/** 是否为受管的文本写工具 */
+/** 是否为可从参数识别目标的单文件写工具 */
 export function isTextWriteTool(toolName: string | undefined): boolean {
   if (!toolName) return false
   return TEXT_WRITE_TOOLS.some((t) => t.name === toolName)
@@ -71,6 +71,48 @@ export function targetPathOf(exec: { name?: string; arguments?: unknown } | null
     if (typeof value === 'string' && value.trim()) return value
   }
   return null
+}
+
+export interface TextChange {
+  path: string
+  before: string | null
+  after: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * apply_patch 只认宿主 commit 返回的实际变更，不从输入或 affectedPaths 推测结果。
+ * move 写入目标后可能未能删除源文件；这时整体 failed，但目标仍有已知变更。
+ */
+export function committedPatchChanges(value: unknown): { writes: TextChange[]; removed: string[] } {
+  const writes: TextChange[] = []
+  const removed: string[] = []
+  if (!isRecord(value) || value.phase !== 'commit' || value.cancelled === true || !Array.isArray(value.operations)) return { writes, removed }
+  for (const op of value.operations) {
+    if (!isRecord(op) || !Array.isArray(op.changes)) continue
+    if (op.kind !== 'add' && op.kind !== 'update' && op.kind !== 'move' && op.kind !== 'delete') continue
+    if (op.status !== 'completed' && !(op.kind === 'move' && op.status === 'failed')) continue
+    // 只清理已确认删除的路径。移动并修改时，还要用源文件原文比较目标内容。
+    let original: string | undefined
+    if (op.status === 'completed' && (op.kind === 'move' || op.kind === 'delete')) {
+      for (const c of op.changes) {
+        if (!isRecord(c) || typeof c.path !== 'string' || !path.isAbsolute(c.path)) continue
+        if (c.after !== null || typeof c.before !== 'string') continue
+        removed.push(path.normalize(c.path))
+        if (op.kind === 'move') original = c.before
+      }
+    }
+    if (op.kind === 'delete') continue
+    for (const change of op.changes) {
+      if (!isRecord(change) || typeof change.path !== 'string' || !path.isAbsolute(change.path)) continue
+      if (typeof change.after !== 'string' || !(change.before === null || typeof change.before === 'string')) continue
+      writes.push({ path: path.normalize(change.path), before: original ?? change.before, after: change.after })
+    }
+  }
+  return { writes, removed }
 }
 
 /**

@@ -1,10 +1,13 @@
 {
   "name": "dsh-plugin-writing-guard",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Scientific writing & document integrity guard for AI-assisted research - prompt-guided argument economy with deterministic scientific, delivery, journal, and Word integrity checks.",
   "type": "module",
   "main": "lib/index.js",
   "files": [
+    "INSTALL.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
     "USAGE.md",
     "lib",
     "!lib/**/__pycache__",
@@ -35,7 +38,8 @@
   },
   "packageManager": "pnpm@11.21.0",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.19.0",
+    "dsh": "^0.2.1-rc.2 || ^0.3.0-rc.3"
   },
   "keywords": [
     "academic-writing",
@@ -56,13 +60,13 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2",
-    "@deepseek-ai/dsh-llm": "^0.2.1-rc.2"
+    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2 || ^0.3.0-rc.3",
+    "@deepseek-ai/dsh-llm": "^0.2.1-rc.2 || ^0.3.0-rc.3"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.0.5",
-    "@deepseek-ai/dsh-tools": "0.2.1-rc.2",
-    "@deepseek-ai/dsh-llm": "0.2.1-rc.2",
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.3",
     "@types/node": "^26.2.0",
     "typescript": "^7.0.2"
   }

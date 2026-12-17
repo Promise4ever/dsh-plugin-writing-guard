@@ -1,4 +1,4 @@
-# Writing Guard 使用说明（v2.4.0）
+# Writing Guard 使用说明（v2.4.1）
 
 面向「已经装好插件」的用户。插件随宿主启动自动加载，核心能力是**在你写论文类文件时自动做写作纪律审计**，外加 13 个可手动调用的审计/Word 工具。
 
@@ -6,7 +6,7 @@
 
 ## 0. 在 DSH 里怎么调用
 
-三种入口，按场合选。
+在 DSH 0.3.0-rc.3 中请使用允许插件工具的标准模式会话。三种入口，按场合选。
 
 ### A. 斜杠技能（最直接）
 
@@ -52,18 +52,16 @@ dsh --profile <profile> "用 writing_audit 检查 D:/papers/manuscript.md"
 
 `<profile>` 换成你自己的 profile 名（首次使用会初始化）。headless 一次性跑完就退出；加 `--json` 输出机器可读事件流。
 
-> 手动工具（`writing_audit` / `writing_style_profile` / `writing_journal_profile`）目前**不**按会话工作目录解析相对路径，
-> 会直接把它交给文件系统。**请一律传绝对路径**，否则解析到哪个目录取决于宿主进程，容易读错文件。
-> Word 工具（`writing_word_*`）会按会话工作目录解析，但同样建议写绝对路径。
+> `writing_audit`、`writing_style_profile`、`writing_journal_profile` 和 Word 工具都按**会话工作目录**解析相对路径，也接受绝对路径。文件工具只支持本地文件。
 
 ---
 
 ## 1. 它会自动做什么
 
-启用后（`autoAuditOnWrite`，默认 **开**），当你用 `write` / `edit` / `ops_write_file` / `ops_edit_file` / `ops_replace` 写入一个「论文类文件」时，插件会在工具返回结果后追加一段控制块：
+启用后（`autoAuditOnWrite`，默认 **开**），用 `write` / `edit` / `apply_patch` / `ops_write_file` / `ops_edit_file` / `ops_replace` 写入论文类文件时，插件会在发现新增问题后追加控制块：
 
 ```
-<writing_guard_control version="2.4.0" target="...\manuscript.md">
+<writing_guard_control version="2.4.1" target="...\manuscript.md">
 CONTROL METADATA ONLY. Do not quote, paraphrase, or transfer wording ...
 added=4; resolved=0; remaining=4
 
@@ -76,6 +74,7 @@ finding rule=we-do-not-claim; severity=high; kind=candidate; action=TIGHTEN; par
 
 要点：
 
+- `apply_patch` 逐文件检查已提交的 UTF-8 文本。移动并改写时对照源文件原文；部分失败时仍检查确认已写入的目标。删除、取消、未执行或结果未知的操作、远端路径及补丁中的 `.docx` 不审计。
 - 控制块是**给模型看的元数据**，不是稿件正文来源。它刻意不含原文片段和改写建议，避免控制词汇被复述进正文。
 - 只有**本次新增**的问题会注入；已存在且未变化的问题不会重复灌进来（增量指纹 diff）。
 - 把问题全部修掉会收到一条一次性通知：`写作纪律问题已全部清零`。
@@ -216,12 +215,12 @@ Word 编辑推荐顺序：`scan` → `edit` → `scope_check` → `package_valid
 
 ## 4. 安装 / 卸载
 
-本 fork **没有发布 npm 包**；npm 上的 `dsh-plugin-writing-guard` 是上游原版，不含 rc.2 适配。
+本 fork **没有发布 npm 包**；npm 上的 `dsh-plugin-writing-guard` 是上游原版。
 
-**2.4.0 的主要安装方式：直接用 GitHub 仓库 URL 装。**
+**使用 DSH 0.3.0-rc.3 时，请安装 2.4.1。** 可在插件扩展页填入解压后直接包含 `package.json` 的目录绝对路径。仅当默认分支已有此修复时才用 GitHub 地址。
 
 ```bash
-# 推荐：插件扩展页 → 添加插件 → 输入下面这个地址
+# GitHub 安装：插件扩展页 → 添加插件 → 输入下面这个地址
 # https://github.com/Promise4ever/dsh-plugin-writing-guard
 
 # 或者用 CLI（<profile> 换成你自己的）
@@ -234,16 +233,15 @@ dsh web
 dsh plugin --profile <profile> remove dsh-plugin-writing-guard
 ```
 
-为什么 URL 安装是首选：`lib/`（含 `lib/word_guard/*.py`）是入库的构建产物，git 安装不需要 build；
+`lib/`（含 `lib/word_guard/*.py`）是入库的构建产物，git 安装不需要 build；
 2.3.0 删掉了 `postinstall`，所以不会有构建脚本等 pnpm 批准；skill 改由插件在运行时自注册。
 **不需要手改 `pnpm-workspace.yaml`，不需要 `allowBuilds`。**
 URL 跟的是仓库默认分支，需要钉版本时用下面的目录形态。
 
 离线、或需要钉版本时，用目录安装（`file:<绝对目录>`，目录里直接有 `package.json`）。两种拿目录的方式：
 
-1. 下载 release ZIP，解压到一个**固定**目录（v2.4.0 的 ZIP：
-   <https://github.com/Promise4ever/dsh-plugin-writing-guard/archive/refs/tags/v2.4.0.zip>）
-2. `git clone https://github.com/Promise4ever/dsh-plugin-writing-guard.git` → `git checkout v2.4.0`
+1. 将 2.4.1 的预构建 ZIP 解压到一个**固定**目录。
+2. `git clone https://github.com/Promise4ever/dsh-plugin-writing-guard.git` 后检出包含适配的提交。
 
 ```bash
 dsh plugin --profile <profile> add "file:D:/path/to/dsh-plugin-writing-guard"

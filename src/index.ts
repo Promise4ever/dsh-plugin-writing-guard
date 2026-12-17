@@ -14,7 +14,6 @@ import {
   computeStyleProfile,
   computeJournalProfileFromDocuments,
   PLUGIN_VERSION,
-  type AuditReport,
   type AuditDiff,
   type Severity,
   type DocumentProfile,
@@ -34,12 +33,14 @@ import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import {
   checkWriteAllowed,
+  committedPatchChanges,
   executionKey,
   getSandboxPolicy,
   getSessionCwd,
   NOTICE_SOURCE,
   resolveTarget,
   targetPathOf,
+  type TextChange,
   writeOutcome,
 } from './host-adapter.ts'
 import {
@@ -75,7 +76,7 @@ export interface Config {
   verboseByDefault: boolean
   /**
    * 论文文件写入后是否自动审计并注入结果（默认 true）。
-   * 监听 write/edit 目标文件：.md/.tex/.txt 且路径含论文特征（manuscript/paper/论文/修订/revision/response/回复/rebuttal）
+   * 监听单文件写入与 apply_patch 的本地文本变更，路径含论文特征（manuscript/paper/论文/修订/revision/response/回复/rebuttal）
    * 或位于论文目录（01_manuscript/02_reviews/08_response 等知识库布局）。
    */
   autoAuditOnWrite: boolean
@@ -210,8 +211,8 @@ export interface AutoAuditDeliveryPlan {
 export const MAX_PENDING_NOTICES = 8
 
 /** 追加一条待补发通知，超出上限时丢最旧（纯函数，便于单测） */
-export function enqueuePendingNotice(queue: readonly string[], text: string): string[] {
-  return [...queue, text].slice(-MAX_PENDING_NOTICES)
+export function enqueuePendingNotice<T>(queue: readonly T[], notice: T): T[] {
+  return [...queue, notice].slice(-MAX_PENDING_NOTICES)
 }
 
 /**
@@ -483,7 +484,19 @@ async function readTextFile(filePath: string, signal?: AbortSignal): Promise<str
   if (ext === '.pdf') {
     throw new Error(`"${filePath}" 是 PDF 文档，请先调用 anydoc 工具转换为 Markdown，再对转换结果执行 writing_audit`)
   }
-  return fs.readFile(filePath, 'utf8')
+  return fs.readFile(filePath, { encoding: 'utf8', signal })
+}
+
+/** 手动和自动审计都只查找目标文件同目录的第一份 .bib。 */
+async function readSiblingBib(target: string, signal?: AbortSignal): Promise<string | undefined> {
+  try {
+    const dir = path.dirname(target)
+    const bib = (await fs.readdir(dir)).find((f) => f.toLowerCase().endsWith('.bib'))
+    if (bib) return await fs.readFile(path.join(dir, bib), { encoding: 'utf8', signal })
+  } catch {
+    // 目录或 .bib 不可读时跳过本地引用检查。
+    signal?.throwIfAborted()
+  }
 }
 
 // ---------- 论文文件识别 ----------
@@ -552,7 +565,7 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
   const stateLoaded = loadState(stateFile).catch(() => emptyState())
   // v0.9：preimage 按 exec.token 键控（同一文件并发 edit 不串扰；分析建议），
   // 内部保留 path 校验；token 缺失时回退到文件路径键。优先级高于持久化基线缓存。
-  const preimages = new Map<string, { path: string; content: string; ts: number }>()
+  const preimages = new Map<symbol | string, { path: string; content: string }>()
 
   ctx.tools.register(defineTool({
     name: 'writing_audit',
@@ -590,29 +603,18 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
       render: (_args, value) => [{ type: 'text', text: value }],
     },
     isConcurrencySafe: () => true,
-    async execute(args) {
+    async execute(args, exec) {
       let text = args.text as string | undefined
+      const target = args.filePath ? resolveUserPath(exec, args.filePath) : undefined
       let profile: DocumentProfile | undefined
       if (args.profile && args.profile !== 'unknown') {
         profile = args.profile as DocumentProfile
-      } else if (args.filePath) {
-        profile = detectDocumentProfile(args.filePath)
+      } else if (target) {
+        profile = detectDocumentProfile(target)
       }
-      // v1.3：filePath 同目录探测 .bib（local-citation-integrity 数据源；零网络）
-      let bibText: string | undefined
-      if (typeof args.filePath === 'string' && args.filePath) {
-        try {
-          const dir = path.dirname(args.filePath)
-          const bibs = (await fs.readdir(dir)).filter((f) => f.toLowerCase().endsWith('.bib'))
-          if (bibs.length > 0) {
-            bibText = await fs.readFile(path.join(dir, bibs[0]), 'utf8')
-          }
-        } catch {
-          // 目录不可读/无 .bib：跳过引用完整性检查
-        }
-      }
-      if (!text && args.filePath) {
-        text = await readTextFile(args.filePath)
+      const bibText = target ? await readSiblingBib(target, exec.signal) : undefined
+      if (!text && target) {
+        text = await readTextFile(target, exec.signal)
       }
       if (!text || !text.trim()) {
         throw new Error('需要提供 text 或 filePath（内容不能为空）')
@@ -666,16 +668,17 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
       render: (_args, value) => [{ type: 'text', text: value }],
     },
     isConcurrencySafe: () => true,
-    async execute(args) {
+    async execute(args, exec) {
       const { filePath, learnDir } = args as { filePath?: string; learnDir?: string }
       if (!filePath && !learnDir) throw new Error('需要提供 filePath 或 learnDir')
       const files: string[] = []
       if (typeof filePath === 'string' && filePath) {
-        files.push(filePath)
+        files.push(resolveUserPath(exec, filePath))
       }
       if (typeof learnDir === 'string' && learnDir) {
         // 递归收集 .md/.tex/.txt（兼容 Dirent 无 path 字段的 Node 版本，手写递归）
         const walk = async (dir: string): Promise<void> => {
+          exec.signal.throwIfAborted()
           const entries = await fs.readdir(dir, { withFileTypes: true })
           for (const e of entries) {
             const full = path.join(dir, e.name)
@@ -689,14 +692,15 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
             }
           }
         }
-        await walk(learnDir)
+        await walk(resolveUserPath(exec, learnDir))
       }
       if (files.length === 0) throw new Error('未找到可统计的 .md/.tex/.txt 文件')
       const chunks: string[] = []
       for (const f of files) {
         try {
-          chunks.push(await fs.readFile(f, 'utf8'))
+          chunks.push(await fs.readFile(f, { encoding: 'utf8', signal: exec.signal }))
         } catch {
+          exec.signal.throwIfAborted()
           // 跳过不可读文件
         }
       }
@@ -732,7 +736,7 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
       render: (_args, value) => [{ type: 'text', text: value }],
     },
     isConcurrencySafe: () => true,
-    async execute(args) {
+    async execute(args, exec) {
       const { filePath, learnDir, journal, articleType, discipline } = args as {
         filePath?: string
         learnDir?: string
@@ -742,9 +746,10 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
       }
       if (!filePath && !learnDir) throw new Error('需要提供 filePath 或 learnDir')
       const files: string[] = []
-      if (typeof filePath === 'string' && filePath) files.push(filePath)
+      if (typeof filePath === 'string' && filePath) files.push(resolveUserPath(exec, filePath))
       if (typeof learnDir === 'string' && learnDir) {
         const walk = async (dir: string): Promise<void> => {
+          exec.signal.throwIfAborted()
           const entries = await fs.readdir(dir, { withFileTypes: true })
           for (const e of entries) {
             const full = path.join(dir, e.name)
@@ -756,17 +761,18 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
             }
           }
         }
-        await walk(learnDir)
+        await walk(resolveUserPath(exec, learnDir))
       }
       if (files.length === 0) throw new Error('未找到可统计的 .md/.tex/.txt 文件')
       const documents: JournalDocument[] = []
       for (const f of files) {
         try {
           documents.push({
-            text: await fs.readFile(f, 'utf8'),
+            text: await fs.readFile(f, { encoding: 'utf8', signal: exec.signal }),
             sourceId: path.basename(f),
           })
         } catch {
+          exec.signal.throwIfAborted()
           // 跳过不可读文件
         }
       }
@@ -871,6 +877,9 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
    * 而不是宿主进程 cwd（旧实现直接把相对路径丢给 Python，子进程 cwd 是宿主进程 cwd）。
    */
   function resolveUserPath(exec: unknown, p: string): string {
+    if ((exec as { host?: unknown } | undefined)?.host !== undefined) {
+      throw new Error('Writing Guard 只支持本地文件，不能读取或写入远端执行主机的路径')
+    }
     const cwd = getSessionCwd(ctx as unknown as { get?: (n: string) => unknown }, sessionOf(exec))
     return resolveTarget(p, cwd)
   }
@@ -1167,7 +1176,7 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
 
   // ---------- 自动审计：论文文件写入后自动检查并注入结果 ----------
 
-  if (cfg.autoAuditOnWrite) {
+  if (cfg.autoAuditOnWrite && Number.isFinite(cfg.maxAutoInjectPerTurn) && cfg.maxAutoInjectPerTurn > 0) {
     // 每个 agent 每轮注入计数。
     // v0.5.2：ToolExecution 上没有 turn 字段（旧实现 (exec as {turn}).turn ?? -1 恒为 -1，
     // "每轮上限"静默退化为"agent 生命周期上限"——长会话后续轮次的新增问题永不注入）。
@@ -1176,7 +1185,7 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
 
     // P2-20：超出每轮注入上限的通知先入队，在本轮结束（turn-stopping）时补发；
     // 键为 agent.id，值为待补发的通知文本（每个 agent 最多保留最近 MAX_PENDING_NOTICES 条）。
-    const pendingNotices = new Map<string, string[]>()
+    const pendingNotices = new Map<string, { target: string; text: string }[]>()
 
     // P2-20：把积压通知逐条补发。失败只记日志，不影响轮次边界处理。
     const flushPendingNotices = (agent: HostAgent): void => {
@@ -1187,7 +1196,7 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
         ctx.logger.warn('dsh-plugin-writing-guard: 当前宿主 agent 没有 inject(message) 方法，积压的自动审计通知被丢弃')
         return
       }
-      for (const text of queued) {
+      for (const { text } of queued) {
         try {
           agent.inject(createUserMessage({
             content: [{ type: 'text', text }],
@@ -1216,140 +1225,127 @@ export function apply(ctx: Context, config: Partial<Config> = {}): void {
     // - 覆盖官方 write/edit 与 dsh-ops 的 ops_write_file / ops_edit_file / ops_replace
     //   （旧 targetPathOf 只认 write/edit，ops_* 的写全部漏掉 preimage 与自动审计）；
     // - 相对路径按会话工作目录解析（旧实现按宿主进程 cwd 读，读不到就当"新文件"）；
-    // - exec.token 是 branded symbol，String() 后全部相同，改用 executionKey 分配稳定 id。
+    // - 用原生 symbol 作键，避免永久保留每次写入的 token；旧宿主缺 token 时才用后备键。
     ctx.on('tools/pre-execute', async (exec, next) => {
+      const rawTarget = targetPathOf(exec)
+      if (!rawTarget || exec.host !== undefined || exec.signal.aborted || !exec.agent) return next()
       try {
-        const rawTarget = targetPathOf(exec)
-        if (!rawTarget) return next()
-        const agent = (exec as { agent?: { id?: string; session?: unknown } }).agent
-        if (!agent || typeof agent.id !== 'string') return next()
-        const cwd = getSessionCwd(ctx as unknown as { get?: (name: string) => unknown }, agent.session)
+        const cwd = getSessionCwd(ctx as unknown as { get?: (name: string) => unknown }, exec.agent.session)
         const target = resolveTarget(rawTarget, cwd)
-        if (!isPaperFile(target, cwd)) return next()
-        const key = executionKey(exec)
-        preimages.set(key, { path: target, content: await fs.readFile(target, 'utf8'), ts: Date.now() })
+        if (isPaperFile(target, cwd)) {
+          const key = exec.token ?? executionKey(exec)
+          preimages.set(key, { path: target, content: await readTextFile(target, exec.signal) })
+        }
       } catch {
         // 新文件或不可读：无 preimage（首次写入无基线；后续写入由基线缓存兜底）
       }
       return next()
     })
 
+    function clearPending(agentId: string, target: string): void {
+      const pending = pendingNotices.get(agentId)?.filter((item) => item.target !== target)
+      if (pending?.length) pendingNotices.set(agentId, pending)
+      else pendingNotices.delete(agentId)
+    }
+
+    // 按文件计算增量，但同一批改动共用每轮限额；清零只撤销本文件的积压通知。
+    function auditChange(agentId: string, state: LoadedState, change: TextChange, bibText?: string): string | undefined {
+      const { path: target, before, after } = change
+      const report = auditText(after, {
+        profile: detectDocumentProfile(target), projectResidueTerms: projectTerms, original: before ?? undefined, bibText,
+      })
+      const filtered = filterReport(report, minSeverity)
+      const prevFps = state.fingerprints.get(target) ?? new Set<string>()
+      const diff = diffAudit(prevFps, filtered.hits)
+      const plan = planAutoAuditDelivery(injectCounts.get(agentId) ?? 0, cfg.maxAutoInjectPerTurn, diff)
+      if (!plan.record) return
+
+      state.fingerprints.set(target, new Set(filtered.hits.map((h) => hitFingerprint(h))))
+      // 过大的基线不截断，也不保留之前的过期版本。
+      if (baselineByteSize(after) <= BASELINE_MAX_BYTES_PER_FILE) {
+        state.baselines.set(target, { content: after, ts: Date.now() })
+        pruneBaselines(state.baselines)
+      } else {
+        state.baselines.delete(target)
+      }
+
+      if (plan.action === 'skip') {
+        if (diff.resolved.length > 0 && diff.remaining === 0) {
+          clearPending(agentId, target)
+          return `【dsh-plugin-writing-guard】"${target}" 写作纪律问题已全部清零 ✅`
+        }
+        return
+      }
+      const text = buildAutoAuditControl(target, diff)
+      if (plan.action === 'enqueue') {
+        pendingNotices.set(agentId, enqueuePendingNotice(pendingNotices.get(agentId) ?? [], { target, text }))
+        return
+      }
+      injectCounts.set(agentId, plan.nextCount)
+      return text
+    }
+
     ctx.on('tools/post-execute', async (exec, result, next) => {
-      // 先放行原始结果，拿到决策
-      const decision = await next()
-      try {
-        const rawTarget = targetPathOf(exec)
-        if (!rawTarget) return decision
-        const agent = (exec as { agent?: { id?: string; session?: unknown } }).agent
-        if (!agent || typeof agent.id !== 'string') return decision
-        // 被宿主 block 的调用没有落地，不能审计
-        if ((decision as { kind?: string }).kind === 'block') return decision
-        // v2.1 分层判定真实效果：dry-run / 失败 / 未知一律不审计
-        // （旧实现不看结果，dryRun 预览、rejected、isError 都会被当成"写成功"）
-        if (writeOutcome(result) !== 'applied') return decision
-        const cwd = getSessionCwd(ctx as unknown as { get?: (name: string) => unknown }, agent.session)
+      let decision = await next()
+      const rawTarget = targetPathOf(exec)
+      if (!rawTarget && exec.name !== 'apply_patch') return decision
+      if (exec.host !== undefined) return decision
+      const key = rawTarget ? exec.token ?? executionKey(exec) : undefined
+      const pre = key ? preimages.get(key) : undefined
+      if (key) preimages.delete(key)
+      if (exec.signal.aborted || decision.kind === 'block' || writeOutcome(result) !== 'applied') return decision
+      const agent = exec.agent
+      if (!agent || typeof agent.id !== 'string') return decision
+      const cwd = getSessionCwd(ctx as unknown as { get?: (name: string) => unknown }, agent.session)
+      const state = await stateLoaded
+      let dirty = false
+      let changes: TextChange[]
+      if (rawTarget) {
         const target = resolveTarget(rawTarget, cwd)
-
-        // 只审计论文类文件
         if (!isPaperFile(target, cwd)) return decision
-
-        let report: AuditReport
+        // apply_patch 使用宿主的真实路径；单文件写入也要展开 Windows 短路径和目录别名。
+        const canonical = await fs.realpath(target).catch(() => target)
+        const before = pre?.path === target ? pre.content : state.baselines.get(canonical)?.content ?? null
         try {
-          const profile = detectDocumentProfile(target)
-          const afterContent = await readTextFile(target)
-          // v0.9 自动 Scholarship/Epistemic Lock：preimage（executionKey 键控）优先，否则用基线缓存；
-          // preimage 条目需与本次目标文件同路径（token 复用/路径变化时不误配 before/after）
-          const key = executionKey(exec)
-          const pre = preimages.get(key)
-          preimages.delete(key)
-          const original = pre && pre.path === target ? pre.content : (await stateLoaded).baselines.get(target)?.content
-          // v1.3：自动路径也探测同目录 .bib（local-citation-integrity 数据源）
-          let bibText: string | undefined
-          try {
-            const dir = path.dirname(target)
-            const bibs = (await fs.readdir(dir)).filter((f) => f.toLowerCase().endsWith('.bib'))
-            if (bibs.length > 0) {
-              bibText = await fs.readFile(path.join(dir, bibs[0]), 'utf8')
-            }
-          } catch {
-            // 无 .bib / 目录不可读：跳过
-          }
-          report = auditText(afterContent, { profile, projectResidueTerms: projectTerms, original, bibText })
-          // 更新基线缓存（供下次写入对比）。v0.9：按 UTF-8 字节计，超过单文件上限
-          // 不持久化（不截断——截断的 baseline 会产生假的 integrity 结果）；
-          // 本次编辑仍可使用 execution preimage。
-          const baselines = (await stateLoaded).baselines
-          if (baselineByteSize(afterContent) <= BASELINE_MAX_BYTES_PER_FILE) {
-            baselines.set(target, { content: afterContent, ts: Date.now() })
-            pruneBaselines(baselines)
-          }
+          changes = [{ path: canonical, before, after: await readTextFile(target, exec.signal) }]
         } catch {
           return decision // 二进制/不可读文件跳过
         }
-        // 修正版过滤：high > medium > low，且重算 summary
-        const filtered = filterReport(report, minSeverity)
-
-        // v0.5 incremental lint：对比上次指纹，只注入新增/已解决
-        const auditState = (await stateLoaded).fingerprints
-        const prevFps = auditState.get(target) ?? new Set<string>()
-        const currentFps = new Set(filtered.hits.map((h) => hitFingerprint(h)))
-        const diff: AuditDiff = diffAudit(prevFps, filtered.hits)
-
-        // P2-20：先规划投递，再决定是否推进持久化状态——旧实现先写指纹后查 cap，
-        // 超限被丢弃的 finding 下一轮不再算 added，通知永久丢失。
-        // 只有真正注入（或入队待补发）的 finding 才推进 fingerprint；被丢弃的不推进。
-        const currentCount = injectCounts.get(agent.id) ?? 0
-        const plan = planAutoAuditDelivery(currentCount, cfg.maxAutoInjectPerTurn, diff)
-
-        if (plan.record) {
-          auditState.set(target, currentFps)
-          queueSave(stateFile, auditState, (await stateLoaded).baselines, (e) => {
-            ctx.logger.warn(`dsh-plugin-writing-guard: 增量状态写入失败（${stateFile}），下次审计将重复注入全部问题: ${e instanceof Error ? e.message : String(e)}`)
-          })
+      } else {
+        // apply_patch 自带提交时的前后文本，不重读可能已被后续工具改动的正文。
+        const { writes, removed } = committedPatchChanges(result.value)
+        const root = cwd && writes.length ? await fs.realpath(cwd).catch(() => cwd) : cwd
+        if (exec.signal.aborted) return decision
+        for (const target of removed) {
+          if (state.fingerprints.delete(target)) dirty = true
+          if (state.baselines.delete(target)) dirty = true
+          clearPending(agent.id, target)
         }
-
-        // 无变化 / resolved-only：不即时通知（最安静方案）——等下次有 added 时一起显示；
-        // 只有"全部清零"这一种情况单独确认一次（与旧行为一致，不占用注入计数）
-        if (plan.action === 'skip') {
-          if (diff.added.length === 0 && diff.resolved.length > 0 && diff.remaining === 0) {
-            // 全部清零：本轮入队但尚未补发的旧通知已过时，直接丢弃，避免补发与"已清零"自相矛盾
-            pendingNotices.delete(agent.id)
-            const notice = createUserMessage({
-              content: [{ type: 'text', text: `【dsh-plugin-writing-guard】"${target}" 写作纪律问题已全部清零 ✅` }],
-              source: NOTICE_SOURCE,
-            })
-            // v2.2：必须走 decision.additionalContexts——dispatchScheduledExecution 在
-            // postExecute 之前就把 deferred 队列合并进结果了，此处再 deferContext 会静默丢失
-            return attachContext(exec, decision, notice)
-          }
-          return decision // 无新增：安静等待下次 added 汇总
-        }
-
-        // maxAutoInjectPerTurn <= 0：完全静默（不入队、不补发、不推进状态）
-        if (plan.action === 'silent') return decision
-
-        // v2.0: inject control metadata, not natural-language rewrite suggestions.
-        // This prevents guard/reviewer wording from becoming manuscript content.
-        const text = buildAutoAuditControl(target, diff)
-
-        // P2-20：已达每轮注入上限——本轮不再注入，文本入队，turn-stopping 时补发
-        if (plan.action === 'enqueue') {
-          pendingNotices.set(agent.id, enqueuePendingNotice(pendingNotices.get(agent.id) ?? [], text))
-          return decision
-        }
-
-        injectCounts.set(agent.id, plan.nextCount)
-        const notice = createUserMessage({
-          content: [{ type: 'text', text }],
-          source: NOTICE_SOURCE,
-        })
-
-        // 把自动审计结果作为下一条请求的附加上下文（不阻塞本次调用）
-        return attachContext(exec, decision, notice)
-      } catch (error) {
-        ctx.logger.warn(`dsh-plugin-writing-guard: auto audit failed: ${error instanceof Error ? error.message : String(error)}`)
-        return decision
+        changes = writes.filter(({ path: target }) =>
+          isPaperFile(target, root) && path.extname(target).toLowerCase() !== '.docx')
       }
+
+      for (const change of changes) {
+        if (exec.signal.aborted) break
+        try {
+          const bibText = await readSiblingBib(change.path, exec.signal)
+          if (exec.signal.aborted) break
+          const text = auditChange(agent.id, state, change, bibText)
+          dirty = true
+          if (!text) continue
+          const notice = createUserMessage({ content: [{ type: 'text', text }], source: NOTICE_SOURCE })
+          decision = attachContext(exec, decision, notice)
+        } catch (error) {
+          if (exec.signal.aborted) break
+          ctx.logger.warn(`dsh-plugin-writing-guard: auto audit failed: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      if (dirty) {
+        queueSave(stateFile, state.fingerprints, state.baselines, (e) => {
+          ctx.logger.warn(`dsh-plugin-writing-guard: 增量状态写入失败（${stateFile}），下次审计将重复注入全部问题: ${e instanceof Error ? e.message : String(e)}`)
+        })
+      }
+      return decision
     })
   }
 
