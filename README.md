@@ -1,5 +1,22 @@
 # Writing Guard
 
+## OpenAI Codex 安装 / Install for Codex
+
+需要 Node.js ≥ 22.19（`node` 在 PATH 中）和支持 `codex plugin` 的 Codex。无需 DSH、npm install 或本地编译。Tested with Codex CLI 0.177.4 on Windows.
+
+```sh
+codex plugin marketplace add Promise4ever/dsh-plugin-writing-guard
+codex plugin add writing-guard@promise4ever
+```
+
+重启 Codex 并新建会话，输入 `$writing-guard 请调用 writing_rules 并检查这段论文`。Word 工具另需 Python 3.10+ 和 `python -m pip install python-docx`（macOS/Linux 可用 python3）。
+
+Includes a Skill and 13 local MCP tools. Use absolute paths. No DSH write hooks: explicitly request a post-edit audit. Word editing can overwrite files; request a separate output. MCP runs with local user permissions; tool results can enter model context.
+
+本插件通过 GitHub 自托管市场分发。已手动配置同名 MCP 或 Skill 的用户请勿重复安装。维护者在仓库根目录运行 `npm run build` 后运行 `node scripts/build-codex.mjs` 重新生成 Codex 工具包。
+
+## DeepSeek Harness
+
 [![Fork](https://img.shields.io/badge/fork-Promise4ever%2Fdsh--plugin--writing-guard-blue)](https://github.com/Promise4ever/dsh-plugin-writing-guard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 

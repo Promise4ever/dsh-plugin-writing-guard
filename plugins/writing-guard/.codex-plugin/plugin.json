@@ -1,0 +1,1 @@
+{"name":"writing-guard","version":"2.4.1","description":"Scientific writing audits and safe Word editing with 13 local tools.","skills":"./skills/","mcpServers":"./.mcp.json","interface":{"displayName":"Writing Guard","shortDescription":"Audit scientific claims, references and Word documents.","category":"Productivity"}}
